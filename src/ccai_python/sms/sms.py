@@ -7,6 +7,7 @@ Handles sending SMS messages through the Cloud Contact AI platform.
 """
 
 from typing import Any, Callable, Dict, List, Optional, Protocol, TypedDict, Union, cast
+from urllib.parse import quote
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -57,6 +58,18 @@ class SMSResponse(BaseModel):
         if "responseId" in values and "response_id" not in values:
             values["response_id"] = values.pop("responseId")
         return values
+
+    model_config = {
+        "extra": "allow",
+    }
+
+
+class SMSContactMessage(BaseModel):
+    """The message saved by :meth:`SMS.send_to_contact`: it is queued (PENDING), not delivered yet"""
+    id: Optional[int] = Field(None, description="Message ID")
+    status: Optional[str] = Field(None, description="Message status, PENDING when queued")
+    message: Optional[str] = Field(None, description="The message text")
+    segments: Optional[int] = Field(None, description="Number of SMS segments")
 
     model_config = {
         "extra": "allow",
@@ -196,6 +209,42 @@ class SMS:
             message_data=custom_data
         )
         return self.send([account], message, title, sender_phone, options)
+
+    def send_to_contact(
+        self,
+        contact_id: str,
+        message: str,
+        picture_file_key: Optional[str] = None
+    ) -> SMSContactMessage:
+        """
+        Send one SMS (or MMS, with a picture_file_key) to one existing contact, without creating a campaign.
+
+        The message goes out from the number the contact already texts with, so the conversation continues
+        there. ``contact_id`` is the id the contact endpoints return (a contact's userClientId also works).
+
+        :param contact_id: The id of an existing contact
+        :param message: The message to send (can include ${firstName} and ${lastName} variables)
+        :param picture_file_key: Optional file key of an uploaded image, to send an MMS
+        :return: The message that was sent, queued as PENDING
+        :raises ValueError: When the contact id or the message is empty
+        :raises APIError: When the API refuses the request: 404 (unknown contact), 400 (no phone number,
+            do-not-text, untrusted account) or 426 (plan limit)
+        """
+        if not contact_id:
+            raise ValueError("Contact ID is required")
+        if not message:
+            raise ValueError("Message is required")
+
+        payload: Dict[str, Any] = {"message": message}
+        if picture_file_key:
+            payload["pictureFileKey"] = picture_file_key
+
+        response_data = self._ccai.request(
+            method="post",
+            endpoint=f"/v2/messages/contact/{quote(contact_id, safe='')}/send",
+            data=payload,
+        )
+        return SMSContactMessage(**response_data)
 
     def send_with_template(
         self,

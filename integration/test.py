@@ -1,8 +1,8 @@
 """
-Python SDK integration tests — 54 tests
+Python SDK integration tests — 58 tests
 Covers: SMS (1-6), MMS (7-17), Email (18-22), Webhook (23-29), Contact (30-31),
 Brands (32-36), Campaigns (37-42), ContactValidator (43-46), Negative cases (47-52),
-SMS Templates (53-54)
+SMS Templates (53-54), Contact sends (55-58)
 
 Test results use three states:
   PASS — the test ran and all assertions held
@@ -161,6 +161,9 @@ def main() -> None:
     fn3 = os.environ["CCAI_TEST_FIRST_NAME_3"]
     ln3 = os.environ["CCAI_TEST_LAST_NAME_3"]
     template_id = int(os.environ["CCAI_TEST_TEMPLATE_ID"])
+    # Optional: the id of an existing contact of the client with a phone number and an email address (the
+    # contact sends, 55-58, are skipped without it)
+    contact_id = os.environ.get("CCAI_TEST_CONTACT_ID")
 
     # Unique per-run suffix so parallel SDK runs don't collide on the same webhook URL
     run_id = f"python-{int(time.time())}"
@@ -865,6 +868,61 @@ def main() -> None:
             )
             assert_send_response(resp)
         run("54 SMS.send_single_with_template", test_54)
+
+        print("\n--- Contact sends (SMS, MMS and email to an existing contact) ---")
+
+        # 55 — SMS.send_to_contact
+        def test_55():
+            if not contact_id:
+                raise SkipTest("CCAI_TEST_CONTACT_ID is not set")
+            resp = client.sms.send_to_contact(contact_id, "Hello from Python SDK, to a contact!")
+            assert resp.id, "expected the sent message to have an id"
+            assert resp.status == "PENDING", f"expected the SMS to be queued as PENDING, got {resp.status}"
+        run("55 SMS.send_to_contact", test_55)
+
+        # 56 — SMS.send_to_contact with an image (MMS), using the file uploaded in test 08
+        def test_56():
+            if not contact_id:
+                raise SkipTest("CCAI_TEST_CONTACT_ID is not set")
+            if not signed_url_resp:
+                raise SkipTest("dependency test 07 failed")
+            if not upload_ok:
+                raise SkipTest("dependency test 08 failed")
+            resp = client.sms.send_to_contact(
+                contact_id, "MMS from Python SDK, to a contact!", signed_url_resp["fileKey"]
+            )
+            assert resp.id, "expected the sent message to have an id"
+        run("56 SMS.send_to_contact (MMS)", test_56)
+
+        # 57 — Email.get_senders
+        default_sender = None
+
+        def test_57():
+            nonlocal default_sender
+            senders = client.email.get_senders()
+            assert senders, "expected the client to have at least one sender"
+            assert senders[0].default is True, "expected the default sender first"
+            default_sender = senders[0].sender_email
+        run("57 Email.get_senders", test_57)
+
+        # 58 — Email.send_to_contact
+        def test_58():
+            if not contact_id:
+                raise SkipTest("CCAI_TEST_CONTACT_ID is not set")
+            if not default_sender:
+                raise SkipTest("dependency test 57 failed")
+            resp = client.email.send_to_contact(
+                contact_id,
+                "Python SDK contact email",
+                "<p>Hello ${firstName}, from Python SDK!</p>",
+                sender_email=default_sender,
+                sender_name=sender_name,
+                reply_email=reply_email,
+            )
+            assert resp.message_id, "expected the saved email to have a message_id"
+            assert resp.status == "PENDING", f"expected the email to be queued as PENDING, got {resp.status}"
+            assert resp.sender_email == default_sender, f"expected sender {default_sender}, got {resp.sender_email}"
+        run("58 Email.send_to_contact", test_58)
 
     finally:
         # ── Cleanup ─────────────────────────────────────────────────────────────

@@ -70,6 +70,21 @@ def send_messages() -> dict:
         raise
 
 
+def send_to_contact():
+    """Send one SMS (and one MMS) to an existing contact, without creating a campaign"""
+    # The id of an existing contact, as the contact endpoints return it
+    contact_id = "<CONTACT_ID>"
+
+    # The message goes out from the number the contact already texts with
+    sent = ccai.sms.send_to_contact(contact_id, "Hi ${firstName}, your table is ready!")
+    # The SMS is queued: its status is PENDING until it is sent
+    print(f"SMS {sent.id}: {sent.status}")
+
+    # With the file key of an uploaded image (see ccai.mms.get_signed_upload_url) it is sent as an MMS
+    mms = ccai.sms.send_to_contact(contact_id, "Here is the menu", "YOUR-CLIENT-ID/campaign/menu.jpg")
+    print(f"MMS {mms.id}: {mms.status}")
+
+
 if __name__ == "__main__":
     try:
         results = send_messages()

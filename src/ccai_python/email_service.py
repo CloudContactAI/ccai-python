@@ -8,6 +8,7 @@ Handles sending email campaigns through the Cloud Contact AI platform.
 
 from typing import Any, Dict, List, Optional, Callable
 from pydantic import BaseModel, Field, model_validator
+from urllib.parse import quote
 import requests
 
 
@@ -73,6 +74,52 @@ class EmailResponse(BaseModel):
             values["campaign_id"] = values.pop("campaignId")
         if "messagesSent" in values and "messages_sent" not in values:
             values["messages_sent"] = values.pop("messagesSent")
+        return values
+
+    model_config = {"extra": "allow"}
+
+
+class EmailSender(BaseModel):
+    """A sender the client can send single emails from (see :meth:`Email.get_senders`)"""
+    sender_email: str = Field(..., description="The sender's email address")
+    sender_name: Optional[str] = Field(default=None, description="The sender's display name")
+    reply_email: Optional[str] = Field(default=None, description="The sender's reply-to address")
+    default: bool = Field(default=False, description="True for the client's default sender")
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_fields(cls, values):
+        values = dict(values)
+        for camel, snake in (("senderEmail", "sender_email"), ("senderName", "sender_name"), ("replyEmail", "reply_email")):
+            if camel in values and snake not in values:
+                values[snake] = values.pop(camel)
+        return values
+
+    model_config = {"extra": "allow"}
+
+
+class EmailContactResponse(BaseModel):
+    """The email saved by :meth:`Email.send_to_contact`: it is queued (PENDING), not sent yet"""
+    message_id: int = Field(..., description="ID of the saved email message")
+    campaign_id: Optional[int] = Field(default=None, description="ID of the client's default campaign")
+    contact_id: Optional[str] = Field(default=None, description="ID of the contact")
+    email: Optional[str] = Field(default=None, description="The contact's email address")
+    subject: Optional[str] = Field(default=None, description="The subject, with the personalization tags replaced")
+    sender_email: Optional[str] = Field(default=None, description="The sender's email address")
+    sender_name: Optional[str] = Field(default=None, description="The sender's display name")
+    reply_email: Optional[str] = Field(default=None, description="The reply-to address")
+    status: Optional[str] = Field(default=None, description="PENDING when queued")
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_fields(cls, values):
+        values = dict(values)
+        for camel, snake in (
+            ("messageId", "message_id"), ("campaignId", "campaign_id"), ("contactId", "contact_id"),
+            ("senderEmail", "sender_email"), ("senderName", "sender_name"), ("replyEmail", "reply_email"),
+        ):
+            if camel in values and snake not in values:
+                values[snake] = values.pop(camel)
         return values
 
     model_config = {"extra": "allow"}
@@ -151,7 +198,7 @@ class Email:
         method: str,
         endpoint: str,
         data: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
+    ) -> Any:
         """Make an authenticated API request to the email campaigns API with required headers"""
         url = f"{self.ccai.email_base_url}{endpoint}"
 
@@ -251,6 +298,62 @@ class Email:
             if options and options.on_progress:
                 options.on_progress("Email campaign sending failed")
             raise error
+
+    def send_to_contact(
+        self,
+        contact_id: str,
+        subject: str,
+        message: str,
+        sender_email: Optional[str] = None,
+        sender_name: Optional[str] = None,
+        reply_email: Optional[str] = None
+    ) -> EmailContactResponse:
+        """
+        Send one email to one existing contact, without creating a campaign.
+
+        The subject and the message can include personalization tags such as ${firstName}. The message is HTML
+        and can't include an unsubscribe link. The sender, when given, must be one of the client's senders (see
+        :meth:`get_senders`); without it the client's default sender is used. The sender name and the reply-to
+        are the sender's own unless given, for this email only.
+
+        :param contact_id: The id of an existing contact
+        :param subject: The email subject
+        :param message: The HTML message content
+        :param sender_email: Optional sender's email address
+        :param sender_name: Optional sender's display name
+        :param reply_email: Optional reply-to address
+        :return: The email that was saved, queued as PENDING
+        :raises ValueError: When the contact id, the subject or the message is empty
+        :raises Exception: ``API Error: <status> - <body>`` when the API refuses the request: 404 (unknown
+            contact), 400 (no email address, unsubscribed, bounced, marked as spam, no email provider, unknown
+            sender, unsubscribe link), 403 (untrusted account) or 423 (account locked from sending today)
+        """
+        if not contact_id:
+            raise ValueError("Contact ID is required")
+        if not subject:
+            raise ValueError("Subject is required")
+        if not message:
+            raise ValueError("Message content is required")
+
+        payload: Dict[str, Any] = {"subject": subject, "message": message}
+        if sender_email:
+            payload["senderEmail"] = sender_email
+        if sender_name:
+            payload["senderName"] = sender_name
+        if reply_email:
+            payload["replyEmail"] = reply_email
+
+        response = self.make_email_request("POST", f"/contacts/{quote(contact_id, safe='')}/send", payload)
+        return EmailContactResponse(**response)
+
+    def get_senders(self) -> List[EmailSender]:
+        """
+        The senders the client can send single emails from, the default one first.
+
+        :return: The senders; empty when the client has no email provider
+        """
+        response = self.make_email_request("GET", "/contacts/senders")
+        return [EmailSender(**sender) for sender in response]
 
     def send_single(
         self,

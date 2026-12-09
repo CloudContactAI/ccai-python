@@ -49,6 +49,25 @@ campaign_response = ccai.sms.send(
 print(f"Campaign sent with ID: {campaign_response.campaign_id}")
 ```
 
+#### Send one SMS to an existing contact
+
+`send_to_contact` texts one existing contact without creating a campaign. The message goes out from the number the
+contact already texts with, so the conversation continues there. Use the contact's id (a `userClientId` also works).
+The SMS is queued with status `PENDING`; it is not delivered yet. Add the file key of an uploaded image (see
+[MMS](#mms)) to send an MMS.
+
+```python
+sent = ccai.sms.send_to_contact("CONTACT-ID", "Hi ${firstName}, your table is ready!")
+print(sent.id, sent.status)  # 98231 PENDING
+
+# As an MMS
+ccai.sms.send_to_contact("CONTACT-ID", "Here is the menu", "YOUR-CLIENT-ID/campaign/menu.jpg")
+```
+
+It raises `APIError` (with `status_code`) when the request is refused: `404` for an unknown contact, `400` for a
+contact without a phone number, marked do-not-text, or an untrusted account, and `426` when the plan's limit is
+exceeded. `send_single` is unchanged: it creates a campaign with one recipient.
+
 ### SMS — Template-Controlled Accounts
 
 If an account has been configured to enforce template-only messaging, all campaigns must reference a pre-approved template ID. Sending a free-text message to such an account will result in a `422` error.
@@ -193,6 +212,35 @@ scheduled_campaign = EmailCampaign(
 response = ccai.email.send_campaign(scheduled_campaign)
 print(f"Email scheduled: {response}")
 ```
+
+#### Send one email to an existing contact
+
+`send_to_contact` emails one existing contact without creating a campaign, and `get_senders` lists the senders the
+client can send from (the default one first; empty when the client has no email provider). The email is queued with
+status `PENDING`; it is not sent yet. The subject and the message (HTML) can use personalization tags such as
+`${firstName}`, and the message can't include an unsubscribe link. Without `sender_email` the client's default sender
+is used; the sender name and the reply-to are the sender's own unless you pass them, for that email only.
+
+```python
+senders = ccai.email.get_senders()
+# [EmailSender(sender_email='support@acme.com', sender_name='Acme Support', reply_email='help@acme.com', default=True), ...]
+
+sent = ccai.email.send_to_contact(
+    "CONTACT-ID",
+    "Your appointment on Friday",
+    "<p>Hi ${firstName}, we look forward to seeing you on Friday.</p>",
+    sender_email="support@acme.com",   # optional, one of the client's senders
+    sender_name="Acme Support",        # optional
+    reply_email="help@acme.com",       # optional
+)
+print(sent.message_id, sent.status)  # 98231 PENDING
+```
+
+It raises an `Exception` whose message starts with `API Error: <status> - <body>` when the request is refused: `404`
+for an unknown contact; `400` for a contact without an email address, unsubscribed, with a bounced or spam-marked
+address, a client without an email provider, a sender that isn't one of the client's, or an unsubscribe link; `403`
+for an untrusted account; `423` when the account is locked from sending today. `send_single` is unchanged: it
+creates a campaign with one recipient.
 
 ### Contacts
 
@@ -541,6 +589,7 @@ ccai.campaigns.delete(campaign["id"])
 - Send SMS messages to single or multiple recipients
 - Send MMS messages with images
 - Send Email campaigns with HTML content
+- Send one SMS, MMS or email to an existing contact without a campaign (`send_to_contact`), and list the client's email senders (`get_senders`)
 - Schedule emails for future delivery
 - Brand registration and management for TCR verification
 - Campaign registration and management for TCR carrier vetting
