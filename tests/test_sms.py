@@ -330,6 +330,74 @@ class TestSMS(unittest.TestCase):
         payload = call_args.kwargs.get("data") or call_args[1].get("data")
         self.assertEqual(payload["templateId"], 99)
 
+    @patch.object(CCAI, 'request')
+    def test_send_to_contact(self, mock_request):
+        """Test sending one SMS to an existing contact"""
+        mock_request.return_value = {"id": 98231, "status": "PENDING", "message": "Hi Jane", "segments": 1}
+
+        result = self.ccai.sms.send_to_contact("c7f1", "Hi Jane")
+
+        mock_request.assert_called_once()
+        kwargs = mock_request.call_args.kwargs
+        self.assertEqual(kwargs["method"], "post")
+        self.assertEqual(kwargs["endpoint"], "/v2/messages/contact/c7f1/send")
+        self.assertEqual(kwargs["data"], {"message": "Hi Jane"})
+        self.assertEqual(result.id, 98231)
+        self.assertEqual(result.status, "PENDING")
+        self.assertEqual(result.message, "Hi Jane")
+        self.assertEqual(result.segments, 1)
+
+    @patch.object(CCAI, 'request')
+    def test_send_to_contact_with_picture_sends_an_mms(self, mock_request):
+        """Test that a picture file key is sent with the message"""
+        mock_request.return_value = {"id": 1, "status": "PENDING"}
+
+        self.ccai.sms.send_to_contact("c7f1", "Look", "clients/1/cat.png")
+
+        self.assertEqual(
+            mock_request.call_args.kwargs["data"],
+            {"message": "Look", "pictureFileKey": "clients/1/cat.png"},
+        )
+
+    @patch.object(CCAI, 'request')
+    def test_send_to_contact_encodes_the_contact_id(self, mock_request):
+        """Test that the contact id is encoded in the path"""
+        mock_request.return_value = {"id": 1, "status": "PENDING"}
+
+        self.ccai.sms.send_to_contact("a b/c", "Hi")
+
+        self.assertEqual(mock_request.call_args.kwargs["endpoint"], "/v2/messages/contact/a%20b%2Fc/send")
+
+    @patch.object(CCAI, 'request')
+    def test_send_to_contact_needs_a_contact_and_a_message(self, mock_request):
+        """Test that nothing is sent without a contact id or a message"""
+        with self.assertRaisesRegex(ValueError, "Contact ID is required"):
+            self.ccai.sms.send_to_contact("", "Hi")
+        with self.assertRaisesRegex(ValueError, "Message is required"):
+            self.ccai.sms.send_to_contact("c7f1", "")
+
+        mock_request.assert_not_called()
+
+    @patch('requests.request')
+    def test_send_to_contact_raises_what_the_api_refuses_with(self, mock_request):
+        """Test that the API's refusal (unknown contact, no phone, plan limit) is raised"""
+        import requests
+        from ccai_python.ccai import APIError
+
+        response = MagicMock()
+        response.status_code = 404
+        response.json.return_value = {"message": "Contact not found."}
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+        mock_request.return_value = response
+
+        with self.assertRaises(APIError) as raised:
+            self.ccai.sms.send_to_contact("missing", "Hi")
+
+        self.assertEqual(raised.exception.status_code, 404)
+        self.assertIn("Contact not found.", str(raised.exception))
+        called_url = mock_request.call_args.kwargs["url"]
+        self.assertTrue(called_url.endswith("/v2/messages/contact/missing/send"))
+
 
 if __name__ == '__main__':
     unittest.main()
