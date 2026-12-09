@@ -6,9 +6,11 @@ Main export file for the CCAI Python module
 """
 
 from .ccai import CCAI, Account, CCAIConfig
-from .sms.sms import SMS, SMSCampaign, SMSResponse, SMSOptions
+from .sms.sms import SMS, SMSCampaign, SMSContactMessage, SMSResponse, SMSOptions
 from .sms.mms import MMS
-from .email_service import Email, EmailAccount, EmailCampaign, EmailResponse, EmailOptions
+from .email_service import (
+    Email, EmailAccount, EmailCampaign, EmailContactResponse, EmailResponse, EmailSender, EmailOptions
+)
 from .webhook import Webhook, WebhookConfig, WebhookEventType, WebhookEvent
 from .contact_service import Contact, ContactDoNotTextRequest, ContactDoNotTextResponse
 from .brand_service import Brand
@@ -35,9 +37,12 @@ __all__ = [
     'CCAIConfig',
     'SMSCampaign',
     'SMSResponse',
+    'SMSContactMessage',
     'SMSOptions',
     'EmailCampaign',
     'EmailResponse',
+    'EmailContactResponse',
+    'EmailSender',
     'EmailOptions',
     'WebhookConfig',
     'WebhookEventType',

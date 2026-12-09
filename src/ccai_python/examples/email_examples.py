@@ -177,6 +177,34 @@ def send_html_template_email():
     except Exception as error:
         print("Error sending HTML template email:", error)
 
+def send_email_to_contact():
+    """Example 5: Send one email to an existing contact, without creating a campaign"""
+    try:
+        # The senders the client can use; the default one comes first
+        senders = ccai.email.get_senders()
+        print("Senders:", senders)
+
+        # The id of an existing contact, as the contact endpoints return it
+        contact_id = "<CONTACT_ID>"
+
+        # Without a sender the client's default sender is used; the name and the reply-to are the sender's own
+        # unless given here, for this email only
+        response = ccai.email.send_to_contact(
+            contact_id,
+            "Your appointment on Friday",
+            "<p>Hi ${firstName}, we look forward to seeing you on Friday.</p>",
+            sender_email=senders[0].sender_email if senders else None,
+            sender_name="Your Company Support",
+            reply_email="help@yourcompany.com"
+        )
+
+        # The email is queued: its status is PENDING until it is sent
+        print(f"Email {response.message_id} to {response.email}: {response.status}")
+    except Exception as error:
+        # 404 unknown contact; 400 no email address, unsubscribed, bounced, spam, no provider, unknown sender;
+        # 403 untrusted account; 423 account locked from sending today
+        print("Error sending email to contact:", error)
+
 if __name__ == "__main__":
     # Run the examples
     # Uncomment the example you want to run
@@ -184,3 +212,4 @@ if __name__ == "__main__":
     send_email_campaign()
     schedule_email_campaign()
     send_html_template_email()
+    send_email_to_contact()
